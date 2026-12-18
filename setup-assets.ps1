@@ -11,8 +11,8 @@ $ModelDir = Join-Path $RootDir "models\mobilenet"
 New-Item -ItemType Directory -Force -Path $VendorDir | Out-Null
 New-Item -ItemType Directory -Force -Path $ModelDir | Out-Null
 
-Write-Host "Lade TensorFlow.js ($TfjsVersion) herunter..."
-Invoke-WebRequest -Uri "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@$TfjsVersion/dist/tf.min.js" `
+Write-Host "Lade TensorFlow.js ($TfjsVersion, ES2017 ohne eval/Function) herunter..."
+Invoke-WebRequest -Uri "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@$TfjsVersion/dist/tf.es2017.min.js" `
   -OutFile (Join-Path $VendorDir "tf.min.js")
 
 Write-Host "Lade MobileNet-Wrapper ($MobilenetVersion) herunter..."

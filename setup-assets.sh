@@ -11,8 +11,8 @@ MODEL_DIR="${SCRIPT_DIR}/models/mobilenet"
 
 mkdir -p "${VENDOR_DIR}" "${MODEL_DIR}"
 
-echo "Lade TensorFlow.js (${TFJS_VERSION}) herunter..."
-curl -fsSL "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@${TFJS_VERSION}/dist/tf.min.js" \
+echo "Lade TensorFlow.js (${TFJS_VERSION}, ES2017 ohne eval/Function) herunter..."
+curl -fsSL "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@${TFJS_VERSION}/dist/tf.es2017.min.js" \
   -o "${VENDOR_DIR}/tf.min.js"
 
 echo "Lade MobileNet-Wrapper (${MOBILENET_VERSION}) herunter..."
