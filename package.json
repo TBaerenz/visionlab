@@ -1,0 +1,12 @@
+{
+  "name": "visionlab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "build": "node --check app.js && node --check server.js",
+    "lint": "node --check app.js && node --check server.js",
+    "start": "node server.js"
+  }
+}

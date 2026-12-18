@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self';"
+  />
+  <title>VisionLab – Bild-KI im Browser</title>
+  <meta name="description" content="Trainiere deine eigene Bilderkennung – 100 % lokal auf dem iPad." />
+  <meta property="og:title" content="VisionLab – Bild-KI im Browser" />
+  <meta property="og:description" content="Trainiere deine eigene Bilderkennung – 100 % lokal auf dem iPad." />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header">
+      <div class="brand-group">
+        <svg class="brand-logo" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="28" height="28" rx="8" stroke="currentColor" stroke-width="2.2" />
+          <path d="M8 16C10.5 11.5 13 9.5 16 9.5C19 9.5 21.5 11.5 24 16C21.5 20.5 19 22.5 16 22.5C13 22.5 10.5 20.5 8 16Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" />
+          <circle cx="16" cy="16" r="3" fill="currentColor" />
+        </svg>
+        <div class="brand-text">
+          <h1 class="brand-title">VisionLab</h1>
+          <p class="brand-subtitle">Trainiere deine eigene Bilderkennung – 100 % lokal auf dem iPad</p>
+        </div>
+      </div>
+
+      <button type="button" id="privacy-btn" class="btn btn-secondary">
+        Datenschutz &amp; Technik
+      </button>
+    </header>
+
+    <div id="model-status-banner" class="status-banner" role="status" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="model-status-text">VisionLab lädt das KI-Basismodell lokal vom Schul-Server…</span>
+    </div>
+
+    <main class="workspace-grid">
+      <section class="stage-column" aria-label="Kamera und Live-Vorschau">
+        <article class="card camera-card">
+          <div class="card-header">
+            <h2 class="card-title">Kamera</h2>
+            <button type="button" id="switch-camera-btn" class="btn btn-secondary">
+              Kamera wechseln
+            </button>
+          </div>
+
+          <div class="video-frame">
+            <video id="webcam" autoplay playsinline muted></video>
+            <div id="camera-error" class="camera-error is-hidden" role="alert">
+              <p id="camera-error-message" class="camera-error-text"></p>
+              <button type="button" id="retry-camera-btn" class="btn btn-primary">
+                Erneut versuchen
+              </button>
+            </div>
+          </div>
+
+          <p id="camera-mode-label" class="helper-text">Aktive Kamera: Rückkamera</p>
+        </article>
+
+        <article class="card preview-card">
+          <div class="card-header">
+            <div>
+              <p class="step-kicker">Schritt 3</p>
+              <h2 class="card-title">Testen &amp; Vorschau</h2>
+            </div>
+            <button type="button" id="toggle-preview-btn" class="btn btn-secondary" disabled>
+              Live-Vorschau pausieren
+            </button>
+          </div>
+
+          <p id="preview-empty" class="helper-text">
+            Trainiere zuerst in Schritt 2 dein eigenes Modell, um hier Live-Vorhersagen zu sehen.
+          </p>
+
+          <p id="preview-paused-hint" class="paused-hint is-hidden" role="status">
+            Live-Vorschau pausiert – tippe auf „Live-Vorschau fortsetzen“, um weiter zu testen.
+          </p>
+
+          <div id="predictions-list" class="predictions-list is-hidden" aria-live="polite"></div>
+
+          <div class="preview-footer">
+            <button type="button" id="reset-experiment-btn" class="btn btn-danger-outline">
+              Neues Experiment (Daten löschen)
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <section class="workflow-column" aria-label="Trainingsdaten und Modelltraining">
+        <article class="card classes-card">
+          <div class="card-header">
+            <div>
+              <p class="step-kicker">Schritt 1</p>
+              <h2 class="card-title">Daten sammeln (Klassen)</h2>
+            </div>
+            <button type="button" id="add-class-btn" class="btn btn-secondary">
+              + Klasse hinzufügen
+            </button>
+          </div>
+
+          <p class="helper-text">
+            Tippe kurz auf „Aufnehmen“ für ein einzelnes Bild oder halte den Button für eine Serienaufnahme gedrückt (max. 4 Klassen).
+          </p>
+
+          <div id="classes-list" class="classes-list"></div>
+        </article>
+
+        <article class="card training-card">
+          <div class="card-header">
+            <div>
+              <p class="step-kicker">Schritt 2</p>
+              <h2 class="card-title">Modell trainieren (Transfer Learning)</h2>
+            </div>
+          </div>
+
+          <p id="train-hint" class="helper-text">
+            Mindestens 2 Klassen mit je 5 Bildern nötig.
+          </p>
+
+          <div class="train-actions">
+            <button type="button" id="train-btn" class="btn btn-primary btn-full" disabled>
+              Modell trainieren
+            </button>
+          </div>
+
+          <div id="training-progress" class="training-progress is-hidden" aria-live="polite">
+            <div class="progress-meta">
+              <span id="epoch-text" class="tabular">Epoche 0 von 25</span>
+              <span id="metrics-text" class="tabular">Genauigkeit: -- % · Loss: --</span>
+            </div>
+            <progress id="train-progress-bar" class="progress-control" value="0" max="100"></progress>
+          </div>
+
+          <details class="expert-settings">
+            <summary class="expert-summary">Experten-Einstellungen</summary>
+            <div class="expert-grid">
+              <label class="field">
+                <span class="field-label">Epochen</span>
+                <input id="epochs-input" class="field-input tabular" type="number" min="5" max="100" step="1" value="25" />
+              </label>
+              <label class="field">
+                <span class="field-label">Lernrate</span>
+                <select id="lr-input" class="field-input tabular">
+                  <option value="0.0001">0.0001</option>
+                  <option value="0.0005">0.0005</option>
+                  <option value="0.001" selected>0.001 (Standard)</option>
+                  <option value="0.005">0.005</option>
+                  <option value="0.01">0.01</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Batch-Größe</span>
+                <select id="batch-size-input" class="field-input tabular">
+                  <option value="8">8</option>
+                  <option value="16" selected>16 (Standard)</option>
+                  <option value="32">32</option>
+                </select>
+              </label>
+            </div>
+          </details>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="privacy-modal" class="modal" aria-labelledby="privacy-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="privacy-modal-title" class="card-title">Datenschutz &amp; Technik</h2>
+        <button type="button" id="privacy-close-icon" class="btn btn-secondary btn-icon" aria-label="Dialog schließen">
+          &times;
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-lead">
+          VisionLab arbeitet zu 100 % lokal auf deinem iPad. Keine Kamerabilder und keine Daten verlassen das Gerät.
+        </p>
+        <h3 class="modal-subheading">So funktioniert Transfer Learning</h3>
+        <p>
+          <strong>1. Basismodell (MobileNetV2):</strong> Das vortrainierte KI-Modell wird direkt vom eigenen Server geladen und zerlegt jedes Kamerabild ausschließlich im Browser in 1280 abstrakte Bildmerkmale (Embedding). Rohbilder werden nicht für das Training gespeichert.
+        </p>
+        <p>
+          <strong>2. Dein eigenes Netz:</strong> Auf diesen Merkmalen trainiert VisionLab im Arbeitsspeicher (RAM) ein kleines neuronales Klassifikations-Netz genau für deine Klassen. Sobald du das Experiment zurücksetzt oder den Tab schließt, werden alle Daten restlos gelöscht.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="privacy-close-btn" class="btn btn-primary">
+          Verstanden
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="./vendor/tf.min.js"></script>
+  <script src="./vendor/mobilenet.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

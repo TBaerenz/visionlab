@@ -1,0 +1,60 @@
+name: Deploy VisionLab to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Lokale TF.js- und MobileNet-Assets prüfen / laden
+        run: |
+          if [ ! -f "./vendor/tf.min.js" ] || [ ! -f "./vendor/mobilenet.min.js" ] || [ ! -f "./models/mobilenet/model.json" ]; then
+            echo "Assets fehlen im Repository – führe setup-assets.sh aus..."
+            bash ./setup-assets.sh
+          else
+            echo "Lokale Assets bereits vorhanden."
+          fi
+
+      - name: Statisches Web-Bundle in ./_site/ zusammenstellen
+        run: |
+          rm -rf ./_site
+          mkdir -p ./_site
+          cp ./index.html ./style.css ./app.js ./_site/
+          cp -r ./vendor ./_site/vendor
+          cp -r ./models ./_site/models
+          touch ./_site/.nojekyll
+
+      - name: Pages-Konfiguration initialisieren
+        uses: actions/configure-pages@v5
+
+      - name: Pages-Artefakt hochladen
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Auf GitHub Pages veröffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v4

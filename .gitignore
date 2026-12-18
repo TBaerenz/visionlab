@@ -1,0 +1,12 @@
+# Build-Output für GitHub Pages Deployment
+_site/
+
+# Lokale Node-Preview / Editor-Artefakte
+node_modules/
+.DS_Store
+*.log
+
+# Optional: Auskommentieren, falls heruntergeladene Assets nicht mit
+# ins Repository eingecheckt werden sollen (GitHub Actions lädt sie dann nach).
+# vendor/
+# models/
