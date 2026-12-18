@@ -28,9 +28,14 @@
         </div>
       </div>
 
-      <button type="button" id="privacy-btn" class="btn btn-secondary">
-        Datenschutz &amp; Technik
-      </button>
+      <div class="header-actions">
+        <button type="button" id="presentation-btn" class="btn btn-secondary" aria-pressed="false">
+          Präsentationsmodus
+        </button>
+        <button type="button" id="privacy-btn" class="btn btn-secondary">
+          Datenschutz &amp; Technik
+        </button>
+      </div>
     </header>
 
     <div id="model-status-banner" class="status-banner" role="status" aria-live="polite">
@@ -67,8 +72,8 @@
               <p class="step-kicker">Schritt 3</p>
               <h2 class="card-title">Testen &amp; Vorschau</h2>
             </div>
-            <button type="button" id="toggle-preview-btn" class="btn btn-secondary" disabled>
-              Live-Vorschau pausieren
+            <button type="button" id="toggle-preview-btn" class="btn btn-primary" disabled>
+              Live-Vorschau starten
             </button>
           </div>
 

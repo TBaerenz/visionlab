@@ -16,7 +16,8 @@
     facingMode: 'environment',
     isCameraReady: false,
     isTraining: false,
-    isPreviewPaused: false,
+    previewState: 'idle', // 'idle' | 'running' | 'paused'
+    isPresentationMode: false,
     predictionTimerId: null,
     nextClassNumber: 3,
     trainedClasses: [],
@@ -57,10 +58,15 @@
   const predictionsListEl = document.getElementById('predictions-list');
   const resetExperimentBtn = document.getElementById('reset-experiment-btn');
 
+  const presentationBtn = document.getElementById('presentation-btn');
   const privacyBtn = document.getElementById('privacy-btn');
   const privacyModal = document.getElementById('privacy-modal');
   const privacyCloseBtn = document.getElementById('privacy-close-btn');
   const privacyCloseIcon = document.getElementById('privacy-close-icon');
+
+  function yieldToBrowser() {
+    return new Promise((resolve) => window.setTimeout(resolve, 0));
+  }
 
   // Wiederverwendbares 64x64 Canvas nur für UI-Thumbnails
   const thumbCanvas = document.createElement('canvas');
@@ -183,7 +189,10 @@
     }
 
     try {
+      await yieldToBrowser();
       await window.tf.ready();
+      await yieldToBrowser();
+
       state.baseModel = await window.mobilenet.load({
         version: 2,
         alpha: 0.5,
@@ -191,14 +200,19 @@
         inputRange: [0, 1]
       });
 
+      modelStatusText.textContent = 'KI-Basismodell geladen – bereite Grafik-Beschleunigung vor…';
+      await yieldToBrowser();
+
       // Kurzes Shader-Warmup in tf.tidy(), damit WebGL beim ersten Bild sofort reagiert
       window.tf.tidy(() => {
         const dummy = window.tf.zeros([224, 224, 3], 'int32');
         return state.baseModel.infer(dummy, true);
       }).dispose();
 
+      await yieldToBrowser();
       modelStatusBanner.classList.add('is-hidden');
       renderAllCaptureButtonsState();
+      updateTrainingReadiness();
     } catch (err) {
       console.error('Fehler beim Laden des lokalen MobileNet-Modells:', err);
       modelStatusBanner.classList.add('is-error');
@@ -264,9 +278,25 @@
   }
 
   function clearClassSamples(classId) {
+    if (state.isTraining) return;
     const targetClass = state.classes.find((c) => c.id === classId);
     if (!targetClass) return;
     disposeClassSamples(targetClass);
+    updateClassCardUI(targetClass);
+    updateTrainingReadiness();
+  }
+
+  function deleteSample(classId, targetSample) {
+    if (state.isTraining) return;
+    const targetClass = state.classes.find((c) => c.id === classId);
+    if (!targetClass) return;
+    const idx = targetClass.samples.indexOf(targetSample);
+    if (idx === -1) return;
+
+    if (targetSample.embedding && !targetSample.embedding.isDisposed) {
+      targetSample.embedding.dispose();
+    }
+    targetClass.samples.splice(idx, 1);
     updateClassCardUI(targetClass);
     updateTrainingReadiness();
   }
@@ -315,11 +345,30 @@
     } else {
       cls.samples.forEach((sample, idx) => {
         if (!sample.thumbUrl) return;
+        const thumbItem = document.createElement('div');
+        thumbItem.className = 'thumb-item';
+
         const img = document.createElement('img');
         img.className = 'thumb-img';
         img.src = sample.thumbUrl;
         img.alt = `${cls.name} Bild ${idx + 1}`;
-        thumbGrid.appendChild(img);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'thumb-delete-btn';
+        delBtn.disabled = state.isTraining;
+        delBtn.setAttribute('aria-label', `${cls.name} Bild ${idx + 1} löschen`);
+        delBtn.addEventListener('click', () => deleteSample(cls.id, sample));
+
+        const delBadge = document.createElement('span');
+        delBadge.className = 'thumb-delete-badge';
+        delBadge.setAttribute('aria-hidden', 'true');
+        delBadge.textContent = '×';
+
+        delBtn.appendChild(delBadge);
+        thumbItem.appendChild(img);
+        thumbItem.appendChild(delBtn);
+        thumbGrid.appendChild(thumbItem);
       });
       thumbGrid.scrollLeft = thumbGrid.scrollWidth;
     }
@@ -340,6 +389,10 @@
     const deleteBtns = classesListEl.querySelectorAll('.btn-delete-class');
     deleteBtns.forEach((btn) => {
       btn.disabled = state.classes.length <= MIN_CLASSES || state.isTraining;
+    });
+    const thumbDeleteBtns = classesListEl.querySelectorAll('.thumb-delete-btn');
+    thumbDeleteBtns.forEach((btn) => {
+      btn.disabled = state.isTraining;
     });
     addClassBtn.disabled = state.classes.length >= MAX_CLASSES || state.isTraining;
   }
@@ -496,14 +549,26 @@
 
   function scheduleNextPrediction() {
     stopPredictionLoop();
-    if (!state.headModel || !state.baseModel || state.isPreviewPaused || state.isTraining || !state.isCameraReady) {
+    if (
+      !state.headModel ||
+      !state.baseModel ||
+      state.previewState !== 'running' ||
+      state.isTraining ||
+      !state.isCameraReady
+    ) {
       return;
     }
     state.predictionTimerId = window.setTimeout(runPredictionStep, PREDICTION_DELAY_MS);
   }
 
   async function runPredictionStep() {
-    if (!state.headModel || !state.baseModel || state.isPreviewPaused || state.isTraining || !state.isCameraReady) {
+    if (
+      !state.headModel ||
+      !state.baseModel ||
+      state.previewState !== 'running' ||
+      state.isTraining ||
+      !state.isCameraReady
+    ) {
       return;
     }
     if (webcamEl.readyState < 2 || webcamEl.videoWidth === 0 || webcamEl.videoHeight === 0) {
@@ -523,8 +588,47 @@
       probsTensor.dispose();
     }
 
-    if (state.headModel && !state.isPreviewPaused && !state.isTraining && state.isCameraReady) {
+    if (
+      state.headModel &&
+      state.previewState === 'running' &&
+      !state.isTraining &&
+      state.isCameraReady
+    ) {
       scheduleNextPrediction();
+    }
+  }
+
+  function updatePreviewButtonUI() {
+    if (!state.headModel || state.trainedClasses.length === 0) {
+      togglePreviewBtn.disabled = true;
+      togglePreviewBtn.textContent = 'Live-Vorschau starten';
+      togglePreviewBtn.classList.remove('btn-secondary');
+      togglePreviewBtn.classList.add('btn-primary');
+      previewPausedHint.classList.add('is-hidden');
+      return;
+    }
+
+    togglePreviewBtn.disabled = state.isTraining;
+
+    if (state.previewState === 'idle') {
+      togglePreviewBtn.textContent = 'Live-Vorschau starten';
+      togglePreviewBtn.classList.remove('btn-secondary');
+      togglePreviewBtn.classList.add('btn-primary');
+      previewPausedHint.textContent =
+        'Modell trainiert – tippe auf „Live-Vorschau starten“, um die Erkennung zu testen.';
+      previewPausedHint.classList.remove('is-hidden');
+    } else if (state.previewState === 'running') {
+      togglePreviewBtn.textContent = 'Live-Vorschau pausieren';
+      togglePreviewBtn.classList.remove('btn-primary');
+      togglePreviewBtn.classList.add('btn-secondary');
+      previewPausedHint.classList.add('is-hidden');
+    } else {
+      togglePreviewBtn.textContent = 'Live-Vorschau fortsetzen';
+      togglePreviewBtn.classList.remove('btn-secondary');
+      togglePreviewBtn.classList.add('btn-primary');
+      previewPausedHint.textContent =
+        'Live-Vorschau pausiert – tippe auf „Live-Vorschau fortsetzen“, um weiter zu testen.';
+      previewPausedHint.classList.remove('is-hidden');
     }
   }
 
@@ -533,13 +637,13 @@
     if (!state.headModel || state.trainedClasses.length === 0) {
       predictionsListEl.classList.add('is-hidden');
       previewEmptyEl.classList.remove('is-hidden');
-      togglePreviewBtn.disabled = true;
+      updatePreviewButtonUI();
       return;
     }
 
     previewEmptyEl.classList.add('is-hidden');
     predictionsListEl.classList.remove('is-hidden');
-    togglePreviewBtn.disabled = false;
+    updatePreviewButtonUI();
 
     state.trainedClasses.forEach((cls, idx) => {
       const row = document.createElement('div');
@@ -617,27 +721,32 @@
     stopBurstCapture();
     stopPredictionLoop();
 
-    state.isTraining = true;
-    state.isPreviewPaused = false;
-    togglePreviewBtn.textContent = 'Live-Vorschau pausieren';
-    previewPausedHint.classList.add('is-hidden');
-    renderAllCaptureButtonsState();
-    updateTrainingReadiness();
+    const epochs = Math.min(100, Math.max(5, Number.parseInt(epochsInput.value, 10) || 25));
+    const learningRate = Number.parseFloat(lrInput.value) || 0.001;
+    const requestedBatchSize = Number.parseInt(batchSizeInput.value, 10) || 16;
+    epochsInput.value = String(epochs);
 
+    state.isTraining = true;
+    state.previewState = 'idle';
     if (state.headModel) {
       state.headModel.dispose();
       state.headModel = null;
     }
+    state.trainedClasses = [];
 
-    const epochs = Math.min(100, Math.max(5, Number.parseInt(epochsInput.value, 10) || 25));
-    const learningRate = Number.parseFloat(lrInput.value) || 0.001;
-    const requestedBatchSize = Number.parseInt(batchSizeInput.value, 10) || 16;
-
-    epochsInput.value = String(epochs);
+    // Sofortige Rückmeldung im UI, bevor TensorFlow-Training startet
+    trainBtn.disabled = true;
+    trainBtn.textContent = 'Training läuft…';
+    trainHintEl.textContent = 'Training läuft… Das Modell lernt gerade deine Klassen.';
+    trainHintEl.classList.add('is-running');
     trainingProgressEl.classList.remove('is-hidden');
     trainProgressBar.value = 0;
     epochTextEl.textContent = `Epoche 0 von ${epochs}`;
-    metricsTextEl.textContent = 'Genauigkeit: -- % · Loss: --';
+    metricsTextEl.textContent = 'Training wird vorbereitet…';
+    renderAllCaptureButtonsState();
+    renderPredictionsSkeleton();
+
+    await yieldToBrowser();
 
     state.trainedClasses = activeClasses.map((c) => ({ id: c.id, name: c.name }));
 
@@ -656,6 +765,9 @@
       const oneHotYs = window.tf.oneHot(labelTensor, activeClasses.length);
       return { xs: stackedXs, ys: oneHotYs };
     });
+
+    let trainingSucceeded = false;
+    let trainingFailed = false;
 
     try {
       const embeddingSize = xs.shape[1];
@@ -707,32 +819,51 @@
       });
 
       state.headModel = head;
+      state.previewState = 'idle';
+      trainingSucceeded = true;
       renderPredictionsSkeleton();
-      scheduleNextPrediction();
     } catch (err) {
       console.error('Fehler beim Training:', err);
-      trainHintEl.textContent = 'Beim Training ist ein Fehler aufgetreten. Bitte prüfe die Daten und versuche es erneut.';
+      trainingFailed = true;
+      state.trainedClasses = [];
     } finally {
       xs.dispose();
       ys.dispose();
       state.isTraining = false;
+      trainBtn.textContent = 'Modell trainieren';
+      trainHintEl.classList.remove('is-running');
       renderAllCaptureButtonsState();
       updateTrainingReadiness();
+      if (trainingSucceeded) {
+        trainHintEl.textContent = 'Training abgeschlossen! Starte in Schritt 3 die Live-Vorschau.';
+      } else if (trainingFailed) {
+        trainHintEl.textContent = 'Beim Training ist ein Fehler aufgetreten. Bitte prüfe die Daten und versuche es erneut.';
+      }
+      updatePreviewButtonUI();
     }
   }
 
   function togglePreviewPause() {
-    if (!state.headModel) return;
-    state.isPreviewPaused = !state.isPreviewPaused;
-    if (state.isPreviewPaused) {
+    if (!state.headModel || state.isTraining) return;
+    if (state.previewState === 'running') {
+      state.previewState = 'paused';
       stopPredictionLoop();
-      togglePreviewBtn.textContent = 'Live-Vorschau fortsetzen';
-      previewPausedHint.classList.remove('is-hidden');
     } else {
-      togglePreviewBtn.textContent = 'Live-Vorschau pausieren';
-      previewPausedHint.classList.add('is-hidden');
+      state.previewState = 'running';
       scheduleNextPrediction();
     }
+    updatePreviewButtonUI();
+  }
+
+  function togglePresentationMode() {
+    stopBurstCapture();
+    state.isPresentationMode = !state.isPresentationMode;
+    document.body.classList.toggle('is-presentation-mode', state.isPresentationMode);
+    presentationBtn.setAttribute('aria-pressed', String(state.isPresentationMode));
+    presentationBtn.classList.toggle('btn-presentation-active', state.isPresentationMode);
+    presentationBtn.textContent = state.isPresentationMode
+      ? 'Präsentationsmodus beenden'
+      : 'Präsentationsmodus';
   }
 
   function resetExperiment() {
@@ -752,10 +883,8 @@
     ];
     state.nextClassNumber = 3;
     state.trainedClasses = [];
-    state.isPreviewPaused = false;
+    state.previewState = 'idle';
 
-    togglePreviewBtn.textContent = 'Live-Vorschau pausieren';
-    previewPausedHint.classList.add('is-hidden');
     trainingProgressEl.classList.add('is-hidden');
     trainProgressBar.value = 0;
 
@@ -774,6 +903,7 @@
   addClassBtn.addEventListener('click', addClass);
   trainBtn.addEventListener('click', trainModel);
   togglePreviewBtn.addEventListener('click', togglePreviewPause);
+  presentationBtn.addEventListener('click', togglePresentationMode);
   resetExperimentBtn.addEventListener('click', resetExperiment);
 
   privacyBtn.addEventListener('click', () => {
@@ -800,6 +930,12 @@
     }
   });
 
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.isPresentationMode && !privacyModal.open) {
+      togglePresentationMode();
+    }
+  });
+
   window.addEventListener('blur', stopBurstCapture);
   window.addEventListener('beforeunload', () => {
     stopBurstCapture();
@@ -811,10 +947,10 @@
     state.classes.forEach(disposeClassSamples);
   });
 
-  // Initialisierung
+  // Initialisierung (Modell-Laden asynchron verzögern, damit UI sofort reagiert)
   renderClassesList();
   renderPredictionsSkeleton();
   updateTrainingReadiness();
   startCamera();
-  loadBaseModel();
+  window.setTimeout(loadBaseModel, 50);
 })();

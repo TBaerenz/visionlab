@@ -95,6 +95,19 @@ body {
   color: var(--text-muted);
 }
 
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-presentation-active {
+  background-color: #e0f2fe;
+  border-color: var(--accent-primary);
+  color: #0c4a6e;
+}
+
 .status-banner {
   display: flex;
   align-items: center;
@@ -155,6 +168,30 @@ body {
   min-width: 0;
 }
 
+/* Präsentationsmodus: nur Kamera und Schritt 3 sichtbar */
+body.is-presentation-mode .workflow-column,
+body.is-presentation-mode .preview-footer {
+  display: none;
+}
+
+body.is-presentation-mode .workspace-grid {
+  grid-template-columns: 1fr;
+}
+
+body.is-presentation-mode .stage-column {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 920px) {
+  body.is-presentation-mode .stage-column {
+    grid-template-columns: minmax(380px, 1.2fr) minmax(320px, 1fr);
+    gap: 20px;
+  }
+}
+
 .card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
@@ -191,6 +228,11 @@ body {
   margin: 0;
   font-size: 0.9rem;
   color: var(--text-muted);
+}
+
+.helper-text.is-running {
+  color: var(--accent-primary);
+  font-weight: 600;
 }
 
 .paused-hint {
@@ -410,10 +452,10 @@ body {
 .thumb-grid {
   display: flex;
   flex-wrap: nowrap;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
-  padding: 4px 0;
-  min-height: 72px;
+  padding: 8px 4px;
+  min-height: 82px;
   align-items: center;
 }
 
@@ -422,14 +464,69 @@ body {
   color: var(--text-muted);
 }
 
+.thumb-item {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+}
+
 .thumb-img {
   width: 64px;
   height: 64px;
   object-fit: cover;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
-  flex-shrink: 0;
   display: block;
+}
+
+.thumb-delete-btn {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.thumb-delete-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background-color: rgba(15, 23, 42, 0.86);
+  color: #ffffff;
+  border: 1.5px solid #ffffff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-delete-btn:hover:not(:disabled) .thumb-delete-badge {
+  background-color: var(--accent-danger);
+}
+
+.thumb-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.thumb-delete-btn:focus-visible {
+  outline: 3px solid #38bdf8;
+  outline-offset: 0;
+  border-radius: 999px;
 }
 
 /* Training (Schritt 2) */
