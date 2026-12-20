@@ -9,6 +9,9 @@
   const PREDICTION_DELAY_MS = 150;
   const THUMB_SIZE = 64;
 
+  const CONV_LAYER_NAME = 'module_apply_default/MobilenetV2/Conv_1/Relu6';
+  const HEATMAP_GRID_SIZE = 7;
+
   const state = {
     baseModel: null,
     headModel: null,
@@ -18,6 +21,7 @@
     isTraining: false,
     previewState: 'idle', // 'idle' | 'running' | 'paused'
     isPresentationMode: false,
+    showHeatmap: true,
     predictionTimerId: null,
     nextClassNumber: 3,
     trainedClasses: [],
@@ -29,6 +33,10 @@
 
   // DOM-Referenzen
   const webcamEl = document.getElementById('webcam');
+  const heatmapOverlayEl = document.getElementById('heatmap-overlay');
+  const heatmapLegendEl = document.getElementById('heatmap-legend');
+  const heatmapLegendTextEl = document.getElementById('heatmap-legend-text');
+  const toggleHeatmapBtn = document.getElementById('toggle-heatmap-btn');
   const switchCameraBtn = document.getElementById('switch-camera-btn');
   const cameraModeLabel = document.getElementById('camera-mode-label');
   const cameraErrorBox = document.getElementById('camera-error');
@@ -74,6 +82,14 @@
   thumbCanvas.height = THUMB_SIZE;
   const thumbCtx = thumbCanvas.getContext('2d', { alpha: false });
 
+  // Wiederverwendbare Canvases für die 7x7 Grad-CAM Fokus-Karte
+  const heatmapOverlayCtx = heatmapOverlayEl.getContext('2d');
+  const heatmapSmallCanvas = document.createElement('canvas');
+  heatmapSmallCanvas.width = HEATMAP_GRID_SIZE;
+  heatmapSmallCanvas.height = HEATMAP_GRID_SIZE;
+  const heatmapSmallCtx = heatmapSmallCanvas.getContext('2d');
+  const heatmapImageData = heatmapSmallCtx.createImageData(HEATMAP_GRID_SIZE, HEATMAP_GRID_SIZE);
+
   // Aktiver Zustand für Serienaufnahme (Pointer Events)
   let activeHoldTimeout = null;
   let activeHoldInterval = null;
@@ -116,10 +132,122 @@
   function updateCameraMirror() {
     if (state.facingMode === 'user') {
       webcamEl.classList.add('is-mirrored');
+      heatmapOverlayEl.classList.add('is-mirrored');
       cameraModeLabel.textContent = 'Aktive Kamera: Frontkamera';
     } else {
       webcamEl.classList.remove('is-mirrored');
+      heatmapOverlayEl.classList.remove('is-mirrored');
       cameraModeLabel.textContent = 'Aktive Kamera: Rückkamera';
+    }
+  }
+
+  function clearHeatmapOverlay() {
+    if (heatmapOverlayCtx && heatmapOverlayEl.width > 0 && heatmapOverlayEl.height > 0) {
+      heatmapOverlayCtx.clearRect(0, 0, heatmapOverlayEl.width, heatmapOverlayEl.height);
+    }
+    heatmapOverlayEl.classList.add('is-hidden');
+    heatmapLegendEl.classList.add('is-hidden');
+  }
+
+  function updateHeatmapToggleUI() {
+    toggleHeatmapBtn.setAttribute('aria-pressed', String(state.showHeatmap));
+    toggleHeatmapBtn.classList.toggle('btn-toggle-active', state.showHeatmap);
+    toggleHeatmapBtn.textContent = state.showHeatmap ? 'Fokus-Karte: An' : 'Fokus-Karte: Aus';
+
+    if (!state.showHeatmap || state.isPresentationMode || state.previewState !== 'running') {
+      clearHeatmapOverlay();
+    }
+  }
+
+  function heatmapColorForValue(t) {
+    // Transparent bei sehr niedriger Relevanz, dann Blau -> Grün -> Gelb -> Orange -> Rot
+    if (t <= 0.16) {
+      return [0, 0, 0, 0];
+    }
+    const n = Math.min(1, (t - 0.16) / 0.84);
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (n < 0.35) {
+      const u = n / 0.35;
+      r = Math.round(14 + u * (34 - 14));
+      g = Math.round(165 + u * (197 - 165));
+      b = Math.round(233 + u * (94 - 233));
+    } else if (n < 0.7) {
+      const u = (n - 0.35) / 0.35;
+      r = Math.round(34 + u * (250 - 34));
+      g = Math.round(197 + u * (204 - 197));
+      b = Math.round(94 + u * (21 - 94));
+    } else {
+      const u = (n - 0.7) / 0.3;
+      r = Math.round(250 + u * (239 - 250));
+      g = Math.round(204 + u * (68 - 204));
+      b = Math.round(21 + u * (68 - 21));
+    }
+    const alpha = Math.round((0.28 + 0.44 * n) * 255);
+    return [r, g, b, alpha];
+  }
+
+  function renderHeatmapOverlay(camValues, className, confidencePct) {
+    if (
+      !heatmapOverlayCtx ||
+      !heatmapSmallCtx ||
+      state.isPresentationMode ||
+      !state.showHeatmap ||
+      state.previewState !== 'running'
+    ) {
+      clearHeatmapOverlay();
+      return;
+    }
+
+    let minVal = Infinity;
+    let maxVal = -Infinity;
+    for (let i = 0; i < camValues.length; i++) {
+      const v = camValues[i];
+      if (v < minVal) minVal = v;
+      if (v > maxVal) maxVal = v;
+    }
+
+    const range = maxVal - minVal;
+    const pixels = heatmapImageData.data;
+
+    if (range < 1e-5 || maxVal < 1e-5) {
+      pixels.fill(0);
+    } else {
+      for (let i = 0; i < camValues.length; i++) {
+        const normalized = Math.pow(Math.max(0, (camValues[i] - minVal) / range), 0.9);
+        const [r, g, b, a] = heatmapColorForValue(normalized);
+        const offset = i * 4;
+        pixels[offset] = r;
+        pixels[offset + 1] = g;
+        pixels[offset + 2] = b;
+        pixels[offset + 3] = a;
+      }
+    }
+
+    heatmapSmallCtx.putImageData(heatmapImageData, 0, 0);
+
+    const vw = webcamEl.videoWidth || 4;
+    const vh = webcamEl.videoHeight || 3;
+    const maxDim = 168;
+    const targetW = vw >= vh ? maxDim : Math.max(1, Math.round((maxDim * vw) / vh));
+    const targetH = vh > vw ? maxDim : Math.max(1, Math.round((maxDim * vh) / vw));
+
+    if (heatmapOverlayEl.width !== targetW || heatmapOverlayEl.height !== targetH) {
+      heatmapOverlayEl.width = targetW;
+      heatmapOverlayEl.height = targetH;
+    }
+
+    heatmapOverlayCtx.clearRect(0, 0, targetW, targetH);
+    heatmapOverlayCtx.imageSmoothingEnabled = true;
+    heatmapOverlayCtx.imageSmoothingQuality = 'high';
+    heatmapOverlayCtx.drawImage(heatmapSmallCanvas, 0, 0, targetW, targetH);
+
+    heatmapOverlayEl.classList.remove('is-hidden');
+    heatmapLegendEl.classList.remove('is-hidden');
+    if (className) {
+      heatmapLegendTextEl.textContent =
+        `Markierte Bereiche sprechen für „${className}“ (${confidencePct} %) gegenüber den anderen Klassen.`;
     }
   }
 
@@ -569,6 +697,7 @@
       state.isTraining ||
       !state.isCameraReady
     ) {
+      clearHeatmapOverlay();
       return;
     }
     if (webcamEl.readyState < 2 || webcamEl.videoWidth === 0 || webcamEl.videoHeight === 0) {
@@ -576,16 +705,103 @@
       return;
     }
 
-    const probsTensor = window.tf.tidy(() => {
-      const embedding = state.baseModel.infer(webcamEl, true);
-      return state.headModel.predict(embedding);
-    });
+    const wantHeatmap = state.showHeatmap && !state.isPresentationMode;
 
-    try {
-      const probs = await probsTensor.data();
-      updatePredictionBars(probs);
-    } finally {
-      probsTensor.dispose();
+    if (!wantHeatmap || !state.baseModel.model || typeof state.baseModel.model.execute !== 'function') {
+      clearHeatmapOverlay();
+      const probsTensor = window.tf.tidy(() => {
+        const embedding = state.baseModel.infer(webcamEl, true);
+        return state.headModel.predict(embedding);
+      });
+
+      try {
+        const probs = await probsTensor.data();
+        updatePredictionBars(probs);
+      } finally {
+        probsTensor.dispose();
+      }
+    } else {
+      let stepTensors = null;
+      try {
+        // Ein einziger Vorwärtsdurchlauf liefert sowohl die 7x7-Merkmalskarte als auch die Klassifikation
+        stepTensors = window.tf.tidy(() => {
+          const rawImg = window.tf.browser.fromPixels(webcamEl);
+          const normConst = state.baseModel.normalizationConstant;
+          const inputMin = state.baseModel.inputMin;
+          let img = window.tf.add(
+            window.tf.mul(window.tf.cast(rawImg, 'float32'), normConst),
+            inputMin
+          );
+          if (rawImg.shape[0] !== 224 || rawImg.shape[1] !== 224) {
+            img = window.tf.image.resizeBilinear(img, [224, 224], true);
+          }
+          const batched = window.tf.reshape(img, [-1, 224, 224, 3]);
+          const convMapBatch = state.baseModel.model.execute(batched, CONV_LAYER_NAME);
+          const embedding = window.tf.mean(convMapBatch, [1, 2]);
+          const probs = state.headModel.predict(embedding);
+
+          const layer0Weights = state.headModel.layers[0].getWeights();
+          const w1 = layer0Weights[0];
+          const b1 = layer0Weights[1];
+          const hiddenPre = window.tf.add(window.tf.matMul(embedding, w1), b1);
+          const activeMask = window.tf.cast(window.tf.greater(hiddenPre, 0), 'float32');
+
+          return { probs, convMapBatch, activeMask };
+        });
+
+        const probs = await stepTensors.probs.data();
+        updatePredictionBars(probs);
+
+        let bestIdx = 0;
+        let bestVal = -1;
+        for (let i = 0; i < probs.length; i++) {
+          if (probs[i] > bestVal) {
+            bestVal = probs[i];
+            bestIdx = i;
+          }
+        }
+
+        // Grad-CAM für den Unterschied zwischen der erkannten Klasse und den übrigen Klassen
+        const camTensor = window.tf.tidy(() => {
+          const w1 = state.headModel.layers[0].getWeights()[0]; // [1280, 64]
+          const w2 = state.headModel.layers[1].getWeights()[0]; // [64, C]
+          const colK = w2.slice([0, bestIdx], [-1, 1]).squeeze([1]); // [64]
+          const meanAll = w2.mean(1); // [64]
+          const contrastW2 = colK.sub(meanAll); // [64]
+          const dh = contrastW2.mul(stepTensors.activeMask.squeeze([0])); // [64]
+          const channelWeights = window.tf.matMul(w1, dh.reshape([-1, 1])).reshape([-1, 1]); // [1280, 1]
+
+          const convShape = stepTensors.convMapBatch.shape; // [1, H, W, C]
+          const h = convShape[1];
+          const w = convShape[2];
+          const c = convShape[3];
+          const flatMap = stepTensors.convMapBatch.reshape([h * w, c]);
+          return window.tf.relu(window.tf.matMul(flatMap, channelWeights)).reshape([h, w]);
+        });
+
+        let camValues;
+        try {
+          camValues = await camTensor.data();
+        } finally {
+          camTensor.dispose();
+        }
+
+        const bestClass = state.trainedClasses[bestIdx];
+        renderHeatmapOverlay(
+          camValues,
+          bestClass ? bestClass.name : '',
+          Math.round(Math.max(0, bestVal) * 100)
+        );
+      } catch (err) {
+        console.warn('Fokus-Karte konnte nicht berechnet werden:', err);
+        clearHeatmapOverlay();
+      } finally {
+        if (stepTensors) {
+          stepTensors.probs.dispose();
+          stepTensors.convMapBatch.dispose();
+          stepTensors.activeMask.dispose();
+        }
+      }
     }
 
     if (
@@ -720,6 +936,7 @@
 
     stopBurstCapture();
     stopPredictionLoop();
+    clearHeatmapOverlay();
 
     const epochs = Math.min(100, Math.max(5, Number.parseInt(epochsInput.value, 10) || 25));
     const learningRate = Number.parseFloat(lrInput.value) || 0.001;
@@ -848,6 +1065,7 @@
     if (state.previewState === 'running') {
       state.previewState = 'paused';
       stopPredictionLoop();
+      clearHeatmapOverlay();
     } else {
       state.previewState = 'running';
       scheduleNextPrediction();
@@ -864,6 +1082,7 @@
     presentationBtn.textContent = state.isPresentationMode
       ? 'Präsentationsmodus beenden'
       : 'Präsentationsmodus';
+    updateHeatmapToggleUI();
   }
 
   function resetExperiment() {
@@ -887,6 +1106,7 @@
 
     trainingProgressEl.classList.add('is-hidden');
     trainProgressBar.value = 0;
+    clearHeatmapOverlay();
 
     renderClassesList();
     renderPredictionsSkeleton();
@@ -903,6 +1123,10 @@
   addClassBtn.addEventListener('click', addClass);
   trainBtn.addEventListener('click', trainModel);
   togglePreviewBtn.addEventListener('click', togglePreviewPause);
+  toggleHeatmapBtn.addEventListener('click', () => {
+    state.showHeatmap = !state.showHeatmap;
+    updateHeatmapToggleUI();
+  });
   presentationBtn.addEventListener('click', togglePresentationMode);
   resetExperimentBtn.addEventListener('click', resetExperiment);
 
@@ -948,6 +1172,7 @@
   });
 
   // Initialisierung (Modell-Laden asynchron verzögern, damit UI sofort reagiert)
+  updateHeatmapToggleUI();
   renderClassesList();
   renderPredictionsSkeleton();
   updateTrainingReadiness();

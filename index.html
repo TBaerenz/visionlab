@@ -56,6 +56,7 @@
 
           <div class="video-frame">
             <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="heatmap-overlay" class="heatmap-overlay is-hidden" aria-hidden="true"></canvas>
             <div id="camera-error" class="camera-error is-hidden" role="alert">
               <p id="camera-error-message" class="camera-error-text"></p>
               <button type="button" id="retry-camera-btn" class="btn btn-primary">
@@ -64,7 +65,28 @@
             </div>
           </div>
 
-          <p id="camera-mode-label" class="helper-text">Aktive Kamera: Rückkamera</p>
+          <div class="camera-meta-row">
+            <p id="camera-mode-label" class="helper-text">Aktive Kamera: Rückkamera</p>
+            <button
+              type="button"
+              id="toggle-heatmap-btn"
+              class="btn btn-secondary btn-compact"
+              aria-pressed="true"
+            >
+              Fokus-Karte: An
+            </button>
+          </div>
+
+          <div id="heatmap-legend" class="heatmap-legend is-hidden" aria-live="polite">
+            <div class="heatmap-legend-bar-row">
+              <span class="heatmap-legend-label">wenig</span>
+              <span class="heatmap-legend-gradient" aria-hidden="true"></span>
+              <span class="heatmap-legend-label">stark</span>
+            </div>
+            <p id="heatmap-legend-text" class="heatmap-legend-text">
+              Farbige Überblendung zeigt, welche Bildbereiche den Unterschied zu den anderen Klassen ausmachen.
+            </p>
+          </div>
         </article>
 
         <article class="card preview-card">
