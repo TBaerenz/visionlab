@@ -21,7 +21,7 @@
     isTraining: false,
     previewState: 'idle', // 'idle' | 'running' | 'paused'
     isPresentationMode: false,
-    showHeatmap: true,
+    showHeatmap: false,
     predictionTimerId: null,
     nextClassNumber: 3,
     trainedClasses: [],
@@ -141,21 +141,33 @@
     }
   }
 
-  function clearHeatmapOverlay() {
+  function clearHeatmapCanvas() {
     if (heatmapOverlayCtx && heatmapOverlayEl.width > 0 && heatmapOverlayEl.height > 0) {
       heatmapOverlayCtx.clearRect(0, 0, heatmapOverlayEl.width, heatmapOverlayEl.height);
     }
     heatmapOverlayEl.classList.add('is-hidden');
+  }
+
+  function clearHeatmapOverlay() {
+    clearHeatmapCanvas();
     heatmapLegendEl.classList.add('is-hidden');
   }
 
   function updateHeatmapToggleUI() {
     toggleHeatmapBtn.setAttribute('aria-pressed', String(state.showHeatmap));
     toggleHeatmapBtn.classList.toggle('btn-toggle-active', state.showHeatmap);
-    toggleHeatmapBtn.textContent = state.showHeatmap ? 'Fokus-Karte: An' : 'Fokus-Karte: Aus';
+    toggleHeatmapBtn.textContent = state.showHeatmap ? 'Grad-CAM: An' : 'Grad-CAM: Aus';
 
-    if (!state.showHeatmap || state.isPresentationMode || state.previewState !== 'running') {
+    if (!state.showHeatmap || state.isPresentationMode) {
       clearHeatmapOverlay();
+      return;
+    }
+
+    heatmapLegendEl.classList.remove('is-hidden');
+    if (state.previewState !== 'running') {
+      clearHeatmapCanvas();
+      heatmapLegendTextEl.textContent =
+        'Grad-CAM ist aktiv – starte in Schritt 3 die Live-Vorschau, um die Überblendung auf dem Kamerabild zu sehen.';
     }
   }
 
@@ -1065,11 +1077,11 @@
     if (state.previewState === 'running') {
       state.previewState = 'paused';
       stopPredictionLoop();
-      clearHeatmapOverlay();
     } else {
       state.previewState = 'running';
       scheduleNextPrediction();
     }
+    updateHeatmapToggleUI();
     updatePreviewButtonUI();
   }
 
@@ -1103,10 +1115,11 @@
     state.nextClassNumber = 3;
     state.trainedClasses = [];
     state.previewState = 'idle';
+    state.showHeatmap = false;
 
     trainingProgressEl.classList.add('is-hidden');
     trainProgressBar.value = 0;
-    clearHeatmapOverlay();
+    updateHeatmapToggleUI();
 
     renderClassesList();
     renderPredictionsSkeleton();
